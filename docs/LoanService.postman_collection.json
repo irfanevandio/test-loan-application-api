@@ -1,0 +1,78 @@
+{
+  "info": {
+    "name": "Loan Service API - PT. XYZ",
+    "description": "Koleksi request untuk menguji Loan Service API lokal. Jalankan Create Application sebelum Get Application dan Disbursement Callback.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "token", "value": "demo-token" },
+    { "key": "applicationId", "value": "" },
+    { "key": "idempotencyKey", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Simulate Loan",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"amount\": 5000000,\n  \"tenorMonths\": 12\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/loans/simulations"
+      }
+    },
+    {
+      "name": "2. Create Loan Application",
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": ["pm.collectionVariables.set('idempotencyKey', pm.variables.replaceIn('{{$guid}}'));"] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 202) {", "  const body = pm.response.json();", "  pm.collectionVariables.set('applicationId', body.applicationId);", "}"] } }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"amount\": 5000000,\n  \"tenorMonths\": 12,\n  \"purpose\": \"EDUCATION\",\n  \"disbursementAccount\": {\n    \"bankCode\": \"014\",\n    \"accountNumber\": \"1234567890\"\n  }\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/loans/applications"
+      }
+    },
+    {
+      "name": "3. Get Loan Application",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{token}}" }],
+        "url": "{{baseUrl}}/loans/applications/{{applicationId}}"
+      }
+    },
+    {
+      "name": "4. Disbursement Callback - DISBURSED",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"applicationId\": \"{{applicationId}}\",\n  \"status\": \"DISBURSED\",\n  \"disbursedAt\": \"2026-12-02T10:00:00Z\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/webhooks/disbursement-result"
+      }
+    },
+    {
+      "name": "5. Negative Test - KYC Incomplete (expect 422)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{token}}" },
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Idempotency-Key", "value": "{{$guid}}" },
+          { "key": "X-KYC-Status", "value": "INCOMPLETE" }
+        ],
+        "body": { "mode": "raw", "raw": "{\n  \"amount\": 5000000,\n  \"tenorMonths\": 12,\n  \"purpose\": \"EDUCATION\"\n}", "options": { "raw": { "language": "json" } } },
+        "url": "{{baseUrl}}/loans/applications"
+      }
+    }
+  ]
+}

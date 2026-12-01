@@ -1,0 +1,28 @@
+name: Loan Service CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore LoanService.sln
+
+      - name: Build
+        run: dotnet build LoanService.sln --configuration Release --no-restore
+
+      - name: Run automated tests
+        run: dotnet test LoanService.sln --configuration Release --no-build --logger "console;verbosity=normal"

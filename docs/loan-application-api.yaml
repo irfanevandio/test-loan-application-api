@@ -1,0 +1,233 @@
+openapi: 3.1.0
+info:
+  title: Loan Service API - PT. XYZ
+  version: 1.0.0
+  description: |
+    API simulasi dan pengajuan pinjaman untuk kebutuhan assessment.
+    Implementasi ini menggunakan in-memory storage dan token demo,
+    bukan integrasi Core Banking atau autentikasi produksi.
+servers:
+  - url: http://localhost:5000
+    description: Local development
+  - url: https://api-sandbox.xyz-fintech.co.id/loan/v1
+    description: Contoh alamat sandbox (placeholder)
+security:
+  - bearerAuth: []
+paths:
+  /loans/simulations:
+    post:
+      summary: Simulasi pinjaman (cicilan, bunga, total bayar)
+      operationId: simulateLoan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulationRequest'
+      responses:
+        '200':
+          description: Hasil simulasi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /loans/applications:
+    post:
+      summary: Ajukan pinjaman baru
+      operationId: createLoanApplication
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: UUID unik per request, mencegah pengajuan ganda saat retry.
+          schema:
+            type: string
+            format: uuid
+        - name: X-KYC-Status
+          in: header
+          required: false
+          description: Header simulasi assessment; gunakan INCOMPLETE untuk menguji respons 422.
+          schema:
+            type: string
+            enum: [COMPLETE, INCOMPLETE]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanApplicationRequest'
+      responses:
+        '202':
+          description: Pengajuan diterima dan diproses asynchronous
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanApplication'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Idempotency-Key sudah pernah dipakai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Validasi bisnis gagal (misalnya KYC belum lengkap)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /loans/applications/{applicationId}:
+    get:
+      summary: Cek status pengajuan
+      operationId: getLoanApplication
+      parameters:
+        - name: applicationId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Detail dan status pengajuan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanApplication'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Pengajuan tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /webhooks/disbursement-result:
+    post:
+      summary: Endpoint callback hasil pencairan (internal sandbox)
+      operationId: receiveDisbursementResult
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisbursementResult'
+      responses:
+        '200':
+          description: Callback diterima
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Pengajuan tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+webhooks:
+  disbursementResult:
+    post:
+      summary: Callback hasil pencairan dari Core Banking (deskripsi kontrak)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisbursementResult'
+      responses:
+        '200':
+          description: Callback diterima
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token demo lokal: demo-token
+  schemas:
+    SimulationRequest:
+      type: object
+      required: [amount, tenorMonths]
+      properties:
+        amount:
+          type: number
+          minimum: 500000
+          maximum: 50000000
+          examples: [5000000]
+        tenorMonths:
+          type: integer
+          enum: [3, 6, 12, 24]
+    SimulationResponse:
+      type: object
+      properties:
+        amount: { type: number }
+        tenorMonths: { type: integer }
+        interestRatePercent: { type: number, examples: [1.5] }
+        monthlyInstallment: { type: number }
+        totalRepayment: { type: number }
+    LoanApplicationRequest:
+      type: object
+      required: [amount, tenorMonths, purpose]
+      properties:
+        amount:
+          type: number
+          minimum: 500000
+          maximum: 50000000
+        tenorMonths:
+          type: integer
+          enum: [3, 6, 12, 24]
+        purpose:
+          type: string
+          enum: [CONSUMPTIVE, EDUCATION, MEDICAL, BUSINESS]
+        disbursementAccount:
+          type: object
+          required: [bankCode, accountNumber]
+          properties:
+            bankCode: { type: string }
+            accountNumber: { type: string, minLength: 5 }
+    LoanApplication:
+      type: object
+      properties:
+        applicationId: { type: string, examples: [LN-20261201-A1B2C3D4] }
+        status:
+          type: string
+          enum: [SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, DISBURSED, FAILED]
+        amount: { type: number }
+        tenorMonths: { type: integer }
+        rejectionReason: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DisbursementResult:
+      type: object
+      required: [applicationId, status]
+      properties:
+        applicationId: { type: string }
+        status: { type: string, enum: [DISBURSED, FAILED] }
+        disbursedAt: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [code, message, traceId]
+      properties:
+        code: { type: string, examples: [KYC_INCOMPLETE] }
+        message: { type: string }
+        traceId: { type: string, description: ID untuk pencarian log }
+  responses:
+    BadRequest:
+      description: Request tidak valid
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Token tidak valid atau kedaluwarsa
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
